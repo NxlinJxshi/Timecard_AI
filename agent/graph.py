@@ -13,8 +13,10 @@ from langgraph.graph import END, START, StateGraph
 
 from agent import nodes
 from agent.merge import Model
+from agent.privacy import Pseudonyms, RunContext
 from agent.state import GraphState, Report
 from schema import Timecard
+from schema.io import load_card_or_flag
 
 
 def after_parse(state: GraphState) -> Literal["rules", "report"]:
@@ -28,7 +30,7 @@ def after_stats(state: GraphState) -> Literal["reconcile", "report"]:
 
 
 def build_graph(checkpointer=None, model: Model | None = None):
-    g = StateGraph(GraphState)
+    g = StateGraph(GraphState, context_schema=RunContext)
     for name in ("parse", "rules", "stats", "reconcile", "report"):
         fn = getattr(nodes, name)
         # The model is handed to reconcile here, so tests can swap in a fake one.
@@ -54,5 +56,18 @@ def run_card(
     model: Model | None = None,
 ) -> Report:
     graph = graph or build_graph(model=model)
-    inputs = {"card_path": str(path), "week_cards": list(week_cards)}
-    return graph.invoke(inputs, new_run_config())["report"]
+    inputs, context = prepare(path, week_cards)
+    report = graph.invoke(inputs, new_run_config(), context=context)["report"]
+    return context.pseudonyms.restore(report)
+
+
+def prepare(path: str | Path, week_cards: Sequence[Timecard] = ()) -> tuple[dict, RunContext]:
+    """Graph inputs and run context, with every person replaced by an alias.
+
+    The alias table covers this card and its week, so R4 still matches workers across cards.
+    """
+    card = load_card_or_flag(path)
+    cards = [*week_cards, *([card] if isinstance(card, Timecard) else [])]
+    pseudonyms = Pseudonyms(cards)
+    inputs = {"card_path": str(path), "week_cards": [pseudonyms.apply(c) for c in week_cards]}
+    return inputs, RunContext(pseudonyms)

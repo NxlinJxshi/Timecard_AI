@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from langgraph.runtime import Runtime
+
 from agent.merge import MergedItem, Model, merge, rank
+from agent.privacy import RunContext
 from agent.state import GraphState, Report
 from rules import run_rules
 from schema import Flag
@@ -15,12 +18,17 @@ L1_CROSS_CARD = "L1 same-week comparison (R4): no other cards supplied"
 L2 = "L2 statistical baselines"
 
 
-def parse(state: GraphState) -> dict:
-    """L0. A card that fails validation becomes a parse_error flag."""
+def parse(state: GraphState, runtime: Runtime[RunContext] | None = None) -> dict:
+    """L0. A card that fails validation becomes a parse_error flag.
+
+    With pseudonyms in the run context, real names are swapped out here, so no later step
+    (or model prompt) ever sees them.
+    """
     result = load_card_or_flag(state["card_path"])
     if isinstance(result, Flag):
         return {"flags": [result], "not_run": [L1, L2]}
-    return {"card": result}
+    pseudonyms = runtime and runtime.context and runtime.context.pseudonyms
+    return {"card": pseudonyms.apply(result) if pseudonyms else result}
 
 
 def rules(state: GraphState) -> dict:

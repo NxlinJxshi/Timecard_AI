@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import sys
 
-from agent.graph import build_graph, new_run_config
+from agent.graph import build_graph, new_run_config, prepare
 
 
 def main(path: str) -> None:
-    for step in build_graph().stream({"card_path": path}, new_run_config(), stream_mode="updates"):
+    inputs, context = prepare(path)
+    steps = build_graph().stream(inputs, new_run_config(), context=context, stream_mode="updates")
+    for step in steps:
         for node, update in step.items():
             print(f"[{node}] wrote: {', '.join(update or {}) or 'nothing'}")
-    final = update["report"]
+    final = context.pseudonyms.restore(update["report"])
     print(f"\n{final.card_id}: {len(final.items)} problem(s) from {len(final.flags)} flag(s)")
     for item in final.items:
         print(f"  {item.severity.upper():8} {', '.join(item.ids)}  {item.reason or ''}")
